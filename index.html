@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="description" content="DASH — A 3D Musical Endless Runner. Race through a neon synthwave world synced to the beat.">
+  <meta name="theme-color" content="#0a0a1a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>DASH — 3D Musical Runner</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Rajdhani:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/src/styles/main.css">
+</head>
+<body>
+  <!-- Game Canvas -->
+  <div id="game-container">
+    <canvas id="game-canvas"></canvas>
+  </div>
+
+  <!-- Loading Screen -->
+  <div id="loading-screen" class="screen active">
+    <div class="loading-content">
+      <div class="loading-title">
+        <span class="letter" style="--i:0">D</span>
+        <span class="letter" style="--i:1">A</span>
+        <span class="letter" style="--i:2">S</span>
+        <span class="letter" style="--i:3">H</span>
+      </div>
+      <div class="loading-subtitle">LOADING THE GRID</div>
+      <div class="loading-bar-container">
+        <div class="loading-bar" id="loading-bar"></div>
+      </div>
+      <div class="loading-percent" id="loading-percent">0%</div>
+      <div class="loading-tip" id="loading-tip">Swipe or use arrow keys to dodge obstacles</div>
+    </div>
+  </div>
+
+  <!-- Main Menu -->
+  <div id="main-menu" class="screen">
+    <div class="menu-content">
+      <div class="menu-title">
+        <div class="title-glow">DASH</div>
+        <div class="title-subtitle">BEYOND THE BEAT</div>
+      </div>
+      <nav class="menu-buttons">
+        <button class="menu-btn primary" id="btn-play">
+          <span class="btn-icon">▶</span>
+          <span class="btn-text">PLAY</span>
+        </button>
+        <button class="menu-btn" id="btn-shop">
+          <span class="btn-icon">✦</span>
+          <span class="btn-text">SHOP</span>
+        </button>
+        <button class="menu-btn" id="btn-achievements">
+          <span class="btn-icon">★</span>
+          <span class="btn-text">ACHIEVEMENTS</span>
+        </button>
+        <button class="menu-btn" id="btn-settings">
+          <span class="btn-icon">⚙</span>
+          <span class="btn-text">SETTINGS</span>
+        </button>
+      </nav>
+      <div class="menu-stats">
+        <div class="stat">
+          <span class="stat-label">BEST</span>
+          <span class="stat-value" id="menu-best-score">0</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">COINS</span>
+          <span class="stat-value" id="menu-coins">0</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">LEVEL</span>
+          <span class="stat-value" id="menu-level">1</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="screen">
+    <div class="hud-top">
+      <div class="hud-score">
+        <div class="hud-score-value" id="hud-score">0</div>
+        <div class="hud-multiplier" id="hud-multiplier">x1</div>
+      </div>
+      <div class="hud-coins">
+        <span class="coin-icon">◆</span>
+        <span id="hud-coins">0</span>
+      </div>
+    </div>
+    <div class="hud-bottom">
+      <div class="hud-distance" id="hud-distance">0m</div>
+      <div class="hud-powerups" id="hud-powerups"></div>
+    </div>
+    <button class="hud-pause-btn" id="btn-pause">❚❚</button>
+    <div class="hud-beat-indicator" id="beat-indicator"></div>
+  </div>
+
+  <!-- Pause Menu -->
+  <div id="pause-menu" class="screen">
+    <div class="pause-content glass-panel">
+      <h2 class="pause-title">PAUSED</h2>
+      <div class="pause-buttons">
+        <button class="menu-btn primary" id="btn-resume">
+          <span class="btn-icon">▶</span>
+          <span class="btn-text">RESUME</span>
+        </button>
+        <button class="menu-btn" id="btn-restart">
+          <span class="btn-icon">↻</span>
+          <span class="btn-text">RESTART</span>
+        </button>
+        <button class="menu-btn" id="btn-quit">
+          <span class="btn-icon">✕</span>
+          <span class="btn-text">QUIT</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over Screen -->
+  <div id="game-over" class="screen">
+    <div class="gameover-content">
+      <div class="gameover-title" id="gameover-title">GAME OVER</div>
+      <div class="gameover-stats">
+        <div class="gameover-stat">
+          <span class="gameover-stat-label">SCORE</span>
+          <span class="gameover-stat-value" id="gameover-score">0</span>
+        </div>
+        <div class="gameover-stat">
+          <span class="gameover-stat-label">DISTANCE</span>
+          <span class="gameover-stat-value" id="gameover-distance">0m</span>
+        </div>
+        <div class="gameover-stat">
+          <span class="gameover-stat-label">COINS</span>
+          <span class="gameover-stat-value" id="gameover-coins">0</span>
+        </div>
+        <div class="gameover-stat best" id="gameover-best-container" style="display:none">
+          <span class="gameover-stat-label">★ NEW BEST ★</span>
+          <span class="gameover-stat-value" id="gameover-best">0</span>
+        </div>
+      </div>
+      <div class="gameover-buttons">
+        <button class="menu-btn primary" id="btn-retry">
+          <span class="btn-icon">↻</span>
+          <span class="btn-text">RETRY</span>
+        </button>
+        <button class="menu-btn" id="btn-menu">
+          <span class="btn-icon">☰</span>
+          <span class="btn-text">MENU</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shop Screen -->
+  <div id="shop-screen" class="screen">
+    <div class="shop-content">
+      <div class="shop-header">
+        <button class="back-btn" id="btn-shop-back">←</button>
+        <h2 class="shop-title">SHOP</h2>
+        <div class="shop-coins">
+          <span class="coin-icon">◆</span>
+          <span id="shop-coins">0</span>
+        </div>
+      </div>
+      <div class="shop-tabs">
+        <button class="shop-tab active" data-tab="characters">CHARACTERS</button>
+        <button class="shop-tab" data-tab="trails">TRAILS</button>
+        <button class="shop-tab" data-tab="upgrades">UPGRADES</button>
+      </div>
+      <div class="shop-items" id="shop-items"></div>
+    </div>
+  </div>
+
+  <!-- Achievements Screen -->
+  <div id="achievements-screen" class="screen">
+    <div class="achievements-content">
+      <div class="achievements-header">
+        <button class="back-btn" id="btn-achievements-back">←</button>
+        <h2 class="achievements-title">ACHIEVEMENTS</h2>
+      </div>
+      <div class="achievements-list" id="achievements-list"></div>
+    </div>
+  </div>
+
+  <!-- Settings Screen -->
+  <div id="settings-screen" class="screen">
+    <div class="settings-content glass-panel">
+      <div class="settings-header">
+        <button class="back-btn" id="btn-settings-back">←</button>
+        <h2 class="settings-title">SETTINGS</h2>
+      </div>
+      <div class="settings-list">
+        <div class="setting-item">
+          <span class="setting-label">Music Volume</span>
+          <input type="range" id="setting-music" min="0" max="100" value="70" class="setting-slider">
+        </div>
+        <div class="setting-item">
+          <span class="setting-label">SFX Volume</span>
+          <input type="range" id="setting-sfx" min="0" max="100" value="80" class="setting-slider">
+        </div>
+        <div class="setting-item">
+          <span class="setting-label">Graphics Quality</span>
+          <select id="setting-quality" class="setting-select">
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high" selected>High</option>
+            <option value="ultra">Ultra</option>
+          </select>
+        </div>
+        <div class="setting-item">
+          <span class="setting-label">Show FPS</span>
+          <label class="toggle">
+            <input type="checkbox" id="setting-fps">
+            <span class="toggle-slider"></span>
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Achievement Toast -->
+  <div id="achievement-toast" class="achievement-toast">
+    <div class="toast-icon">★</div>
+    <div class="toast-content">
+      <div class="toast-title">Achievement Unlocked!</div>
+      <div class="toast-name" id="toast-achievement-name"></div>
+    </div>
+  </div>
+
+  <!-- Countdown Overlay -->
+  <div id="countdown-overlay" class="screen">
+    <div class="countdown-number" id="countdown-number">3</div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
