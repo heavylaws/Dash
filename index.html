@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="DASH — A 3D Musical Endless Runner. Race through a neon synthwave world synced to the beat.">
-  <meta name="theme-color" content="#0a0a1a">
+
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>DASH — 3D Musical Runner</title>
@@ -23,10 +23,10 @@
   <div id="loading-screen" class="screen active">
     <div class="loading-content">
       <div class="loading-title">
-        <span class="letter" style="--i:0">D</span>
-        <span class="letter" style="--i:1">A</span>
-        <span class="letter" style="--i:2">S</span>
-        <span class="letter" style="--i:3">H</span>
+        <span class="letter">D</span>
+        <span class="letter">A</span>
+        <span class="letter">S</span>
+        <span class="letter">H</span>
       </div>
       <div class="loading-subtitle">LOADING THE GRID</div>
       <div class="loading-bar-container">
@@ -60,6 +60,10 @@
         <button class="menu-btn" id="btn-settings">
           <span class="btn-icon">⚙</span>
           <span class="btn-text">SETTINGS</span>
+        </button>
+        <button class="menu-btn" id="btn-leaderboard">
+          <span class="btn-icon">🏆</span>
+          <span class="btn-text">LEADERBOARD</span>
         </button>
       </nav>
       <div class="menu-stats">
@@ -137,7 +141,7 @@
           <span class="gameover-stat-label">COINS</span>
           <span class="gameover-stat-value" id="gameover-coins">0</span>
         </div>
-        <div class="gameover-stat best" id="gameover-best-container" style="display:none">
+        <div class="gameover-stat best" id="gameover-best-container" hidden>
           <span class="gameover-stat-label">★ NEW BEST ★</span>
           <span class="gameover-stat-value" id="gameover-best">0</span>
         </div>
@@ -186,6 +190,17 @@
     </div>
   </div>
 
+  <!-- Leaderboard Screen -->
+  <div id="leaderboard-screen" class="screen">
+    <div class="leaderboard-content glass-panel">
+      <div class="leaderboard-header">
+        <button class="back-btn" id="btn-leaderboard-back">←</button>
+        <h2 class="leaderboard-title">LEADERBOARD</h2>
+      </div>
+      <div class="leaderboard-list" id="leaderboard-list"></div>
+    </div>
+  </div>
+
   <!-- Settings Screen -->
   <div id="settings-screen" class="screen">
     <div class="settings-content glass-panel">
@@ -195,16 +210,16 @@
       </div>
       <div class="settings-list">
         <div class="setting-item">
-          <span class="setting-label">Music Volume</span>
-          <input type="range" id="setting-music" min="0" max="100" value="70" class="setting-slider">
+          <label class="setting-label" for="setting-music">Music Volume</label>
+          <input type="range" id="setting-music" title="Music Volume" min="0" max="100" value="70" class="setting-slider">
         </div>
         <div class="setting-item">
-          <span class="setting-label">SFX Volume</span>
-          <input type="range" id="setting-sfx" min="0" max="100" value="80" class="setting-slider">
+          <label class="setting-label" for="setting-sfx">SFX Volume</label>
+          <input type="range" id="setting-sfx" title="SFX Volume" min="0" max="100" value="80" class="setting-slider">
         </div>
         <div class="setting-item">
-          <span class="setting-label">Graphics Quality</span>
-          <select id="setting-quality" class="setting-select">
+          <label class="setting-label" for="setting-quality">Graphics Quality</label>
+          <select id="setting-quality" title="Graphics Quality" class="setting-select">
             <option value="low">Low</option>
             <option value="medium">Medium</option>
             <option value="high" selected>High</option>
@@ -212,9 +227,9 @@
           </select>
         </div>
         <div class="setting-item">
-          <span class="setting-label">Show FPS</span>
-          <label class="toggle">
-            <input type="checkbox" id="setting-fps">
+          <span class="setting-label" id="label-fps">Show FPS</span>
+          <label class="toggle" title="Show FPS">
+            <input type="checkbox" id="setting-fps" aria-labelledby="label-fps">
             <span class="toggle-slider"></span>
           </label>
         </div>
@@ -229,6 +244,24 @@
       <div class="toast-title">Achievement Unlocked!</div>
       <div class="toast-name" id="toast-achievement-name"></div>
     </div>
+  </div>
+
+  <!-- Death Flash Overlay -->
+  <div id="death-flash" class="death-flash"></div>
+
+  <!-- Screen Vignette (hit feedback) -->
+  <div id="screen-vignette" class="screen-vignette"></div>
+
+  <!-- Near-Miss Toast -->
+  <div id="near-miss-toast" class="near-miss-toast">
+    <span class="near-miss-label">NEAR MISS</span>
+    <span class="near-miss-combo" id="near-miss-combo">×1</span>
+  </div>
+
+  <!-- Milestone Banner -->
+  <div id="milestone-banner" class="milestone-banner">
+    <div class="milestone-text" id="milestone-text">CHECKPOINT: 250m</div>
+    <div class="milestone-bonus" id="milestone-bonus">+50 XP</div>
   </div>
 
   <!-- Countdown Overlay -->

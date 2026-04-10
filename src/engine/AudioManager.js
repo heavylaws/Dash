@@ -245,6 +245,97 @@ export class AudioManager {
         osc.start(now);
         osc.stop(now + 0.12);
         break;
+
+      case 'death': {
+        // Layer 1: Low impact boom
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(80, now);
+        osc.frequency.exponentialRampToValueAtTime(20, now + 0.6);
+        env.gain.setValueAtTime(0.4, now);
+        env.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+        osc.start(now);
+        osc.stop(now + 0.8);
+
+        // Layer 2: Noise burst (glass shatter feel)
+        const noiseLen = 0.3;
+        const noiseBuffer = this.context.createBuffer(1, this.context.sampleRate * noiseLen, this.context.sampleRate);
+        const noiseData = noiseBuffer.getChannelData(0);
+        for (let i = 0; i < noiseData.length; i++) {
+          noiseData[i] = (Math.random() * 2 - 1) * Math.exp(-i / (noiseData.length * 0.3));
+        }
+        const noiseSource = this.context.createBufferSource();
+        noiseSource.buffer = noiseBuffer;
+        const noiseGain = this.context.createGain();
+        noiseGain.gain.setValueAtTime(0.25, now);
+        noiseGain.gain.exponentialRampToValueAtTime(0.001, now + noiseLen);
+        const noiseFilter = this.context.createBiquadFilter();
+        noiseFilter.type = 'highpass';
+        noiseFilter.frequency.setValueAtTime(2000, now);
+        noiseFilter.frequency.exponentialRampToValueAtTime(200, now + noiseLen);
+        noiseSource.connect(noiseFilter);
+        noiseFilter.connect(noiseGain);
+        noiseGain.connect(this.sfxGain);
+        noiseSource.start(now);
+        noiseSource.stop(now + noiseLen);
+
+        // Layer 3: Descending tone (dramatic)
+        const osc3 = this.context.createOscillator();
+        const env3 = this.context.createGain();
+        osc3.connect(env3);
+        env3.connect(this.sfxGain);
+        osc3.type = 'sawtooth';
+        osc3.frequency.setValueAtTime(300, now);
+        osc3.frequency.exponentialRampToValueAtTime(40, now + 0.5);
+        env3.gain.setValueAtTime(0.15, now);
+        env3.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+        osc3.start(now);
+        osc3.stop(now + 0.5);
+        break;
+      }
+
+      case 'nearmiss': {
+        // Quick filtered whoosh
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(800, now);
+        osc.frequency.exponentialRampToValueAtTime(2000, now + 0.06);
+        osc.frequency.exponentialRampToValueAtTime(400, now + 0.12);
+        env.gain.setValueAtTime(0.06, now);
+        env.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+        osc.start(now);
+        osc.stop(now + 0.15);
+        break;
+      }
+
+      case 'milestone': {
+        // Ascending arp chime
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(523, now);
+        env.gain.setValueAtTime(0.12, now);
+        env.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+        osc.start(now);
+        osc.stop(now + 0.2);
+
+        const m2 = this.context.createOscillator();
+        const me2 = this.context.createGain();
+        m2.connect(me2); me2.connect(this.sfxGain);
+        m2.type = 'sine';
+        m2.frequency.setValueAtTime(659, now + 0.08);
+        me2.gain.setValueAtTime(0.12, now + 0.08);
+        me2.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        m2.start(now + 0.08);
+        m2.stop(now + 0.28);
+
+        const m3 = this.context.createOscillator();
+        const me3 = this.context.createGain();
+        m3.connect(me3); me3.connect(this.sfxGain);
+        m3.type = 'sine';
+        m3.frequency.setValueAtTime(784, now + 0.16);
+        me3.gain.setValueAtTime(0.15, now + 0.16);
+        me3.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+        m3.start(now + 0.16);
+        m3.stop(now + 0.4);
+        break;
+      }
     }
   }
 

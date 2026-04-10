@@ -12,6 +12,9 @@ import { WorldGenerator } from '../world/WorldGenerator.js';
 import { EnvironmentFX } from '../vfx/EnvironmentFX.js';
 import { ParticleSystem } from '../vfx/ParticleSystem.js';
 import { ProgressionManager } from '../progression/ProgressionManager.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 
 export const GameState = {
   LOADING: 'loading',
@@ -46,6 +49,18 @@ export class Game {
     this.lastBeatIntensity = 0;
     this.beatIntensityDecay = 8;
     
+    // Death sequence
+    this._deathSequenceActive = false;
+    this._deathTimer = 0;
+    this._deathSlowMoScale = 1;
+    
+    // Milestones
+    this._lastMilestone = 0;
+    this._milestoneInterval = 250;
+    
+    // Near-miss toast timer
+    this._nearMissToastTimer = 0;
+    
     // Systems
     this.clock = new Clock();
     this.input = new InputManager();
@@ -53,10 +68,10 @@ export class Game {
     this.progression = new ProgressionManager();
     
     // Three.js
-    this._initRenderer();
     this._initScene();
     this._initCamera();
     this._initLighting();
+    this._initRenderer();
     
     // Game objects (created when game starts)
     this.player = null;
@@ -91,8 +106,25 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.2;
+    this.renderer.toneMappingExposure = 1.5;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    
+    // Post-processing
+    this.composer = new EffectComposer(this.renderer);
+    const renderPass = new RenderPass(this.scene, this.camera);
+    this.composer.addPass(renderPass);
+    
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      1.8, 0.4, 0.7
+    );
+    this.composer.addPass(this.bloomPass);
+    
+    // Only enable on high/ultra quality
+    const q = document.getElementById('setting-quality');
+    if (q) {
+      this.bloomPass.enabled = (q.value === 'high' || q.value === 'ultra');
+    }
   }
 
   _initScene() {
@@ -102,26 +134,26 @@ export class Game {
 
   _initCamera() {
     this.camera = new THREE.PerspectiveCamera(
-      70,
+      60,
       window.innerWidth / window.innerHeight,
       0.1,
       500
     );
     
-    // Camera position — behind and above the player
-    this.cameraOffset = new THREE.Vector3(0, 4.5, -6);
+    // Camera position — close behind the player (action-camera style)
+    this.cameraOffset = new THREE.Vector3(0, 2.8, -3.5);
     this.cameraLookOffset = new THREE.Vector3(0, 1, 15);
-    this.camera.position.set(0, 4.5, -6);
+    this.camera.position.set(0, 2.8, -3.5);
     this.camera.lookAt(0, 1, 15);
   }
 
   _initLighting() {
-    // Ambient
-    const ambient = new THREE.AmbientLight(0x1a1a3e, 0.5);
+    // Ambient — brighter, with a warm purple tint
+    const ambient = new THREE.AmbientLight(0x3322aa, 1.2);
     this.scene.add(ambient);
     
-    // Main directional light (moonlight feel)
-    const dirLight = new THREE.DirectionalLight(0x4d7bff, 0.6);
+    // Main directional light (bright moonlight)
+    const dirLight = new THREE.DirectionalLight(0x88aaff, 1.0);
     dirLight.position.set(-5, 15, 10);
     dirLight.castShadow = true;
     dirLight.shadow.mapSize.width = 1024;
@@ -135,9 +167,14 @@ export class Game {
     this.scene.add(dirLight);
     this.dirLight = dirLight;
     
-    // Hemisphere light for ambient color
-    const hemiLight = new THREE.HemisphereLight(0x0a0a3e, 0x1a0a2e, 0.3);
+    // Hemisphere light — vibrant sky/ground colors
+    const hemiLight = new THREE.HemisphereLight(0x4466ff, 0xff2d7b, 0.6);
     this.scene.add(hemiLight);
+    
+    // Track illumination light (cyan glow from ahead)
+    const trackLight = new THREE.PointLight(0x00f5ff, 2, 30);
+    trackLight.position.set(0, 3, 20);
+    this.scene.add(trackLight);
   }
 
   _cacheUI() {
@@ -150,6 +187,7 @@ export class Game {
       gameOver: document.getElementById('game-over'),
       shopScreen: document.getElementById('shop-screen'),
       achievementsScreen: document.getElementById('achievements-screen'),
+      leaderboardScreen: document.getElementById('leaderboard-screen'),
       settingsScreen: document.getElementById('settings-screen'),
       countdownOverlay: document.getElementById('countdown-overlay'),
       
@@ -189,9 +227,21 @@ export class Game {
       // Achievements
       achievementsList: document.getElementById('achievements-list'),
       
+      // Leaderboard
+      leaderboardList: document.getElementById('leaderboard-list'),
+      
       // Toast
       achievementToast: document.getElementById('achievement-toast'),
       toastName: document.getElementById('toast-achievement-name'),
+      
+      // Death & feedback effects
+      deathFlash: document.getElementById('death-flash'),
+      screenVignette: document.getElementById('screen-vignette'),
+      nearMissToast: document.getElementById('near-miss-toast'),
+      nearMissCombo: document.getElementById('near-miss-combo'),
+      milestoneBanner: document.getElementById('milestone-banner'),
+      milestoneText: document.getElementById('milestone-text'),
+      milestoneBonus: document.getElementById('milestone-bonus'),
     };
   }
 
@@ -241,6 +291,8 @@ export class Game {
     document.getElementById('btn-play').addEventListener('click', () => this._startGame());
     document.getElementById('btn-shop').addEventListener('click', () => this._openShop());
     document.getElementById('btn-achievements').addEventListener('click', () => this._openAchievements());
+    const btnLb = document.getElementById('btn-leaderboard');
+    if (btnLb) btnLb.addEventListener('click', () => this._openLeaderboard());
     document.getElementById('btn-settings').addEventListener('click', () => this._openSettings());
     
     // Pause buttons
@@ -268,8 +320,10 @@ export class Game {
       });
     });
     
-    // Achievements
+    // Achievements & Leaderboard
     document.getElementById('btn-achievements-back').addEventListener('click', () => this._showScreen('menu'));
+    const btnLbBack = document.getElementById('btn-leaderboard-back');
+    if (btnLbBack) btnLbBack.addEventListener('click', () => this._showScreen('menu'));
     
     // Settings
     document.getElementById('btn-settings-back').addEventListener('click', () => {
@@ -284,6 +338,16 @@ export class Game {
     document.getElementById('setting-sfx').addEventListener('input', (e) => {
       this.audio.setSFXVolume(e.target.value / 100);
     });
+    
+    const qty = document.getElementById('setting-quality');
+    if (qty) {
+      qty.addEventListener('change', (e) => {
+        const q = e.target.value;
+        if (this.bloomPass) {
+          this.bloomPass.enabled = (q === 'high' || q === 'ultra');
+        }
+      });
+    }
   }
 
   async _startGame() {
@@ -295,7 +359,13 @@ export class Game {
     this.coins = 0;
     this.multiplier = 1;
     this.consecutiveNearMisses = 0;
+    this._deathSequenceActive = false;
+    this._deathTimer = 0;
+    this._deathSlowMoScale = 1;
+    this._lastMilestone = 0;
+    this._nearMissToastTimer = 0;
     this.clock.reset();
+    this.clock.setTimeScale(1);
     
     this.player.reset();
     this.world.reset();
@@ -306,9 +376,11 @@ export class Game {
       this.player.setColor(charColor);
     }
     
-    // Generate and play music
-    const track = this.audio.generateProceduralTrack(128, 300);
-    this.audio.playBuffer(track, true);
+    // Generate and play music (cache it to avoid restart lag)
+    if (!this.cachedTrack) {
+      this.cachedTrack = this.audio.generateProceduralTrack(128, 300);
+    }
+    this.audio.playBuffer(this.cachedTrack, true);
     
     // Beat callback
     this.audio.onBeat = (count, intensity) => {
@@ -367,7 +439,11 @@ export class Game {
     }
     
     // Always render
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer && this.bloomPass && this.bloomPass.enabled) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   _updatePlaying(dt) {
@@ -404,11 +480,40 @@ export class Game {
         this._onDeath();
         return;
       } else {
-        // Shield absorbed hit
+        // Shield absorbed hit — dramatic feedback
         this.audio.playSFX('hit');
-        this.cameraShake = 0.3;
+        this.cameraShake = 0.5;
         this.consecutiveNearMisses = 0;
         this.multiplier = 1;
+        
+        // Screen vignette flash
+        if (this.ui.screenVignette) {
+          this.ui.screenVignette.classList.remove('active');
+          void this.ui.screenVignette.offsetWidth;
+          this.ui.screenVignette.classList.add('active');
+        }
+        
+        // Shield break particles
+        this.particles.triggerBurst(this.player.position.clone(), 0x4d7bff);
+      }
+    }
+    
+    // Near-miss detection
+    if (collision.nearMiss && !collision.hitObstacle) {
+      this.consecutiveNearMisses++;
+      const bonus = 50 * this.consecutiveNearMisses;
+      this.score += bonus;
+      
+      this.audio.playSFX('nearmiss');
+      this.cameraShake = 0.08;
+      
+      // Show near-miss toast
+      if (this.ui.nearMissToast) {
+        this.ui.nearMissCombo.textContent = `×${this.consecutiveNearMisses}`;
+        this.ui.nearMissToast.classList.remove('show');
+        void this.ui.nearMissToast.offsetWidth;
+        this.ui.nearMissToast.classList.add('show');
+        this._nearMissToastTimer = 0.8;
       }
     }
     
@@ -426,6 +531,13 @@ export class Game {
       this.particles.triggerBurst(this.player.position.clone(), 0x00ff88);
     }
     
+    // Milestone check
+    const currentDistance = this.world.getDistance();
+    if (currentDistance >= this._lastMilestone + this._milestoneInterval) {
+      this._lastMilestone = Math.floor(currentDistance / this._milestoneInterval) * this._milestoneInterval;
+      this._showMilestone(this._lastMilestone);
+    }
+    
     // Score increases with distance
     this.score += gameSpeed * dt * this.multiplier * 0.5;
     
@@ -436,7 +548,7 @@ export class Game {
     this.particles.update(dt, gameSpeed);
     
     // Update environment
-    this.environment.update(dt, this.lastBeatIntensity, gameSpeed);
+    this.environment.update(dt, this.lastBeatIntensity, gameSpeed, currentDistance);
     
     // Camera
     this._updateCamera(dt, gameSpeed);
@@ -449,13 +561,18 @@ export class Game {
       const hue = (performance.now() * 0.001) % 1;
       this.player.setColor(new THREE.Color().setHSL(hue, 1, 0.5));
     }
+    
+    // Dynamic Bloom
+    if (this.bloomPass && this.bloomPass.enabled) {
+      this.bloomPass.strength = 1.0 + this.lastBeatIntensity * 1.5;
+    }
   }
 
   _updateCamera(dt, gameSpeed) {
-    // Dynamic camera — gets further from player at high speeds
+    // Dynamic camera — stays close behind player, slight pullback at high speeds
     const speedFactor = gameSpeed / 40;
-    const targetY = 3.5 + speedFactor * 1.5;
-    const targetZ = -5 - speedFactor * 2;
+    const targetY = 2.5 + speedFactor * 0.8;  // Start low, don't climb much
+    const targetZ = -3.5 - speedFactor * 0.8;  // Start close, minimal pullback
     
     this.camera.position.x = THREE.MathUtils.lerp(
       this.camera.position.x,
@@ -472,15 +589,15 @@ export class Game {
       this.cameraShake = Math.max(0, this.cameraShake - this.cameraShakeDecay * dt);
     }
     
-    // Beat-reactive FOV
-    const targetFOV = 70 + speedFactor * 5 + this.lastBeatIntensity * 3;
+    // Beat-reactive FOV — less aggressive to keep character large
+    const targetFOV = 65 + speedFactor * 3 + this.lastBeatIntensity * 2;
     this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFOV, dt * 5);
     this.camera.updateProjectionMatrix();
     
     // Look ahead
     this.camera.lookAt(
       this.player.position.x * 0.5,
-      1,
+      0.8,
       15
     );
   }
@@ -541,37 +658,79 @@ export class Game {
   }
 
   _onDeath() {
-    this.state = GameState.GAME_OVER;
     this.input.disable();
-    this.audio.playSFX('hit');
-    this.audio.stop();
-    this.cameraShake = 0.5;
+    this._deathSequenceActive = true;
+    this._deathTimer = 0;
     
-    // Record run
-    const distance = this.world.getDistance();
-    const finalScore = Math.floor(this.score);
-    const result = this.progression.recordRun(finalScore, distance, this.coins);
+    // Play death SFX (multi-layered)
+    this.audio.playSFX('death');
     
-    // Update game over screen
-    this.ui.gameoverScore.textContent = finalScore.toLocaleString();
-    this.ui.gameoverDistance.textContent = `${distance}m`;
-    this.ui.gameoverCoins.textContent = this.coins;
+    // Massive camera shake
+    this.cameraShake = 0.8;
     
-    if (result.isNewBest) {
-      this.ui.gameoverTitle.textContent = '★ NEW BEST ★';
-      this.ui.gameoverTitle.classList.add('new-best');
-      this.ui.gameoverBestContainer.style.display = 'flex';
-      this.ui.gameoverBest.textContent = finalScore.toLocaleString();
-    } else {
-      this.ui.gameoverTitle.textContent = 'GAME OVER';
-      this.ui.gameoverTitle.classList.remove('new-best');
-      this.ui.gameoverBestContainer.style.display = 'none';
+    // Death explosion particles
+    this.particles.triggerDeathExplosion(this.player.position.clone());
+    
+    // Screen flash
+    if (this.ui.deathFlash) {
+      this.ui.deathFlash.classList.remove('active');
+      void this.ui.deathFlash.offsetWidth;
+      this.ui.deathFlash.classList.add('active');
     }
     
-    // Show game over with delay
+    // Slow-motion ramp
+    this._deathSlowMoScale = 0.15;
+    this.clock.setTimeScale(this._deathSlowMoScale);
+    
+    // Record run data now (before transition)
+    const distance = this.world.getDistance();
+    const finalScore = Math.floor(this.score);
+    this._deathRunResult = this.progression.recordRun(finalScore, distance, this.coins);
+    this._deathFinalScore = finalScore;
+    this._deathDistance = distance;
+    
+    // After the slow-mo, show game over
     setTimeout(() => {
+      this.clock.setTimeScale(1);
+      this._deathSequenceActive = false;
+      this.state = GameState.GAME_OVER;
+      this.audio.stop();
+      
+      // Update game over screen
+      this.ui.gameoverScore.textContent = this._deathFinalScore.toLocaleString();
+      this.ui.gameoverDistance.textContent = `${this._deathDistance}m`;
+      this.ui.gameoverCoins.textContent = this.coins;
+      
+      if (this._deathRunResult.isNewBest) {
+        this.ui.gameoverTitle.textContent = '★ NEW BEST ★';
+        this.ui.gameoverTitle.classList.add('new-best');
+        this.ui.gameoverBestContainer.style.display = 'flex';
+        this.ui.gameoverBest.textContent = this._deathFinalScore.toLocaleString();
+      } else {
+        this.ui.gameoverTitle.textContent = 'GAME OVER';
+        this.ui.gameoverTitle.classList.remove('new-best');
+        this.ui.gameoverBestContainer.style.display = 'none';
+      }
+      
       this._showScreen('gameover');
-    }, 500);
+    }, 1200);
+  }
+
+  _showMilestone(distance) {
+    if (!this.ui.milestoneBanner) return;
+    
+    this.ui.milestoneText.textContent = `CHECKPOINT: ${distance}m`;
+    this.ui.milestoneBonus.textContent = '+50 XP';
+    
+    this.ui.milestoneBanner.classList.remove('show');
+    void this.ui.milestoneBanner.offsetWidth;
+    this.ui.milestoneBanner.classList.add('show');
+    
+    this.audio.playSFX('milestone');
+    this.cameraShake = 0.05;
+    
+    // Award XP bonus
+    this.score += 100;
   }
 
   _togglePause() {
@@ -708,6 +867,31 @@ export class Game {
     this._showScreen('achievements');
   }
 
+  _openLeaderboard() {
+    const leaderboard = this.progression.stats.leaderboard || [];
+    let html = '';
+    
+    if (leaderboard.length === 0) {
+      html = '<div style="text-align:center; padding: 20px; color: var(--text-muted)">No runs yet! Play a game to get on the board.</div>';
+    } else {
+      leaderboard.forEach((run, index) => {
+        const medal = index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : `${index + 1}.`;
+        html += `
+          <div class="leaderboard-item ${index === 0 ? 'top-score' : ''}">
+            <div class="leaderboard-rank">${medal}</div>
+            <div class="leaderboard-details">
+              <div class="leaderboard-score">${run.score.toLocaleString()}</div>
+              <div class="leaderboard-meta">${run.distance}m &bull; ${run.date}</div>
+            </div>
+          </div>
+        `;
+      });
+    }
+    
+    if (this.ui.leaderboardList) this.ui.leaderboardList.innerHTML = html;
+    this._showScreen('leaderboard');
+  }
+
   _openSettings() {
     this._showScreen('settings');
   }
@@ -758,6 +942,9 @@ export class Game {
       case 'achievements':
         this.ui.achievementsScreen.classList.add('active');
         break;
+      case 'leaderboard':
+        if (this.ui.leaderboardScreen) this.ui.leaderboardScreen.classList.add('active');
+        break;
       case 'settings':
         this.ui.settingsScreen.classList.add('active');
         break;
@@ -785,6 +972,9 @@ export class Game {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
+    if (this.composer) {
+      this.composer.setSize(w, h);
+    }
   }
 
   dispose() {

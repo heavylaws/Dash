@@ -62,6 +62,7 @@ export class ProgressionManager {
       xp: 0,
       level: 1,
       xpToNext: 100,
+      leaderboard: [],
     };
     
     this.unlockedAchievements = new Set();
@@ -92,6 +93,14 @@ export class ProgressionManager {
     
     // Check achievements
     this._checkAchievements();
+    
+    // Update leaderboard
+    const date = new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    this.stats.leaderboard.push({ score, distance, date });
+    this.stats.leaderboard.sort((a, b) => b.score - a.score);
+    if (this.stats.leaderboard.length > 10) {
+      this.stats.leaderboard.length = 10;
+    }
     
     this._save();
     
@@ -225,7 +234,10 @@ export class ProgressionManager {
       if (!raw) return;
       
       const data = JSON.parse(raw);
-      if (data.stats) Object.assign(this.stats, data.stats);
+      if (data.stats) {
+        Object.assign(this.stats, data.stats);
+        if (!this.stats.leaderboard) this.stats.leaderboard = [];
+      }
       if (data.achievements) this.unlockedAchievements = new Set(data.achievements);
       if (data.ownedItems) this.ownedItems = new Set(data.ownedItems);
       if (data.equippedCharacter) this.equippedCharacter = data.equippedCharacter;
@@ -248,6 +260,7 @@ export class ProgressionManager {
       xp: 0,
       level: 1,
       xpToNext: 100,
+      leaderboard: [],
     };
     this.unlockedAchievements = new Set();
     this.ownedItems = new Set(['default', 'default_trail']);

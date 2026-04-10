@@ -5,10 +5,66 @@
 
 import * as THREE from 'three';
 
+// Biome definitions
+const BIOMES = [
+  {
+    name: 'Neon Grid',
+    skyTop: new THREE.Color(0x0f0a3a),
+    skyMid: new THREE.Color(0x2a1055),
+    skyBottom: new THREE.Color(0x3a1040),
+    horizonGlow: new THREE.Vector3(0.5, 0.1, 0.8),
+    fog: new THREE.Color(0x0f0a1e),
+    fogDensity: 0.006,
+  },
+  {
+    name: 'Sunset Highway',
+    skyTop: new THREE.Color(0x1a0520),
+    skyMid: new THREE.Color(0x5a1a20),
+    skyBottom: new THREE.Color(0xff6b2d),
+    horizonGlow: new THREE.Vector3(0.6, 0.15, 0.05),
+    fog: new THREE.Color(0x1a0a0a),
+    fogDensity: 0.006,
+  },
+  {
+    name: 'Deep Ocean',
+    skyTop: new THREE.Color(0x020815),
+    skyMid: new THREE.Color(0x0a2030),
+    skyBottom: new THREE.Color(0x0a1525),
+    horizonGlow: new THREE.Vector3(0.0, 0.3, 0.4),
+    fog: new THREE.Color(0x050f1a),
+    fogDensity: 0.012,
+  },
+  {
+    name: 'Void Storm',
+    skyTop: new THREE.Color(0x000000),
+    skyMid: new THREE.Color(0x0a0005),
+    skyBottom: new THREE.Color(0x200008),
+    horizonGlow: new THREE.Vector3(0.5, 0.0, 0.1),
+    fog: new THREE.Color(0x050005),
+    fogDensity: 0.005,
+  },
+];
+
 export class EnvironmentFX {
   constructor(scene) {
     this.scene = scene;
     this.objects = [];
+    
+    // Biome system
+    this._currentBiomeIndex = 0;
+    this._targetBiomeIndex = 0;
+    this._biomeTransition = 1; // 1 = fully transitioned
+    this._biomeTransitionSpeed = 0.4; // lerp per second
+    this._lastBiomeDistance = 0;
+    this._biomeInterval = 500;
+    
+    // Current interpolated colors
+    this._currentSkyTop = BIOMES[0].skyTop.clone();
+    this._currentSkyMid = BIOMES[0].skyMid.clone();
+    this._currentSkyBottom = BIOMES[0].skyBottom.clone();
+    this._currentHorizonGlow = BIOMES[0].horizonGlow.clone();
+    this._currentFogColor = BIOMES[0].fog.clone();
+    this._currentFogDensity = BIOMES[0].fogDensity;
     
     this._createSkybox();
     this._createStars();
@@ -17,17 +73,35 @@ export class EnvironmentFX {
     this._createFog();
   }
 
+  // Call this to check if biome should change based on distance
+  checkBiomeTransition(distance) {
+    const biomeIndex = Math.min(
+      BIOMES.length - 1,
+      Math.floor(distance / this._biomeInterval)
+    );
+    
+    if (biomeIndex !== this._targetBiomeIndex) {
+      this._currentBiomeIndex = this._targetBiomeIndex;
+      this._targetBiomeIndex = biomeIndex;
+      this._biomeTransition = 0;
+    }
+  }
+
+  getCurrentBiomeName() {
+    return BIOMES[this._targetBiomeIndex].name;
+  }
+
   _createSkybox() {
-    // Gradient sky using a large sphere
     const skyGeom = new THREE.SphereGeometry(400, 32, 32);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       uniforms: {
         uTime: { value: 0 },
-        uTopColor: { value: new THREE.Color(0x0a0a2e) },
-        uMidColor: { value: new THREE.Color(0x1a0a3e) },
-        uBottomColor: { value: new THREE.Color(0x2a0a1e) },
+        uTopColor: { value: this._currentSkyTop },
+        uMidColor: { value: this._currentSkyMid },
+        uBottomColor: { value: this._currentSkyBottom },
         uBeatIntensity: { value: 0 },
+        uHorizonGlow: { value: this._currentHorizonGlow },
       },
       vertexShader: `
         varying vec3 vWorldPosition;
@@ -43,6 +117,7 @@ export class EnvironmentFX {
         uniform vec3 uBottomColor;
         uniform float uTime;
         uniform float uBeatIntensity;
+        uniform vec3 uHorizonGlow;
         varying vec3 vWorldPosition;
         
         void main() {
@@ -55,9 +130,9 @@ export class EnvironmentFX {
           }
           // Beat pulse
           color += vec3(0.02, 0.0, 0.05) * uBeatIntensity;
-          // Subtle horizon glow
-          float horizonGlow = exp(-abs(height) * 8.0) * 0.15;
-          color += vec3(0.3, 0.0, 0.5) * horizonGlow;
+          // Horizon glow
+          float horizonGlowAmount = exp(-abs(height) * 8.0) * 0.15;
+          color += uHorizonGlow * horizonGlowAmount;
           gl_FragColor = vec4(color, 1.0);
         }
       `,
@@ -74,7 +149,7 @@ export class EnvironmentFX {
     
     for (let i = 0; i < count; i++) {
       const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(Math.random() * 0.8 + 0.2); // Mostly above horizon
+      const phi = Math.acos(Math.random() * 0.8 + 0.2);
       const r = 300 + Math.random() * 50;
       
       positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
@@ -101,7 +176,6 @@ export class EnvironmentFX {
   }
 
   _createMountains() {
-    // Parallax distant mountains (simple triangles)
     const mountainGroup = new THREE.Group();
     
     const createMountainRange = (distance, height, color, opacity) => {
@@ -145,7 +219,6 @@ export class EnvironmentFX {
   }
 
   _createCityline() {
-    // Distant city silhouette with glowing windows
     const cityGroup = new THREE.Group();
     const buildingCount = 30;
     
@@ -169,7 +242,6 @@ export class EnvironmentFX {
       );
       cityGroup.add(building);
       
-      // Glowing windows (small emissive planes)
       const windowRows = Math.floor(h / 2);
       const windowCols = Math.floor(w / 1.5);
       for (let row = 0; row < windowRows; row++) {
@@ -195,24 +267,60 @@ export class EnvironmentFX {
       }
     }
     
-    // Position city far back
     cityGroup.position.z = 80;
     this.city = cityGroup;
     this.scene.add(cityGroup);
   }
 
   _createFog() {
-    // Use scene fog for depth
     this.scene.fog = new THREE.FogExp2(0x0a0a1a, 0.008);
   }
 
-  update(deltaTime, beatIntensity = 0, playerSpeed = 0) {
+  update(deltaTime, beatIntensity = 0, playerSpeed = 0, distance = 0) {
     const time = performance.now() * 0.001;
+    
+    // Check biome transition
+    if (distance > 0) {
+      this.checkBiomeTransition(distance);
+    }
+    
+    // Animate biome transition
+    if (this._biomeTransition < 1) {
+      this._biomeTransition = Math.min(1, this._biomeTransition + this._biomeTransitionSpeed * deltaTime);
+      
+      const from = BIOMES[this._currentBiomeIndex];
+      const to = BIOMES[this._targetBiomeIndex];
+      const t = this._biomeTransition;
+      
+      // Smooth easing
+      const eased = t * t * (3 - 2 * t); // smoothstep
+      
+      // Lerp sky colors
+      this._currentSkyTop.lerpColors(from.skyTop, to.skyTop, eased);
+      this._currentSkyMid.lerpColors(from.skyMid, to.skyMid, eased);
+      this._currentSkyBottom.lerpColors(from.skyBottom, to.skyBottom, eased);
+      this._currentHorizonGlow.lerpVectors(from.horizonGlow, to.horizonGlow, eased);
+      this._currentFogColor.lerpColors(from.fog, to.fog, eased);
+      this._currentFogDensity = from.fogDensity + (to.fogDensity - from.fogDensity) * eased;
+      
+      // Apply fog
+      if (this.scene.fog) {
+        this.scene.fog.color.copy(this._currentFogColor);
+        this.scene.fog.density = this._currentFogDensity;
+      }
+      
+      // Update scene background to match fog
+      this.scene.background = this._currentFogColor.clone();
+    }
     
     // Update sky shader
     if (this.sky) {
       this.sky.material.uniforms.uTime.value = time;
       this.sky.material.uniforms.uBeatIntensity.value = beatIntensity;
+      this.sky.material.uniforms.uTopColor.value = this._currentSkyTop;
+      this.sky.material.uniforms.uMidColor.value = this._currentSkyMid;
+      this.sky.material.uniforms.uBottomColor.value = this._currentSkyBottom;
+      this.sky.material.uniforms.uHorizonGlow.value = this._currentHorizonGlow;
     }
     
     // Twinkle stars
@@ -221,7 +329,7 @@ export class EnvironmentFX {
       this.stars.material.opacity = 0.4 + 0.2 * Math.sin(time * 0.5);
     }
     
-    // Parallax - slow movement of background elements
+    // Parallax
     if (this.mountains) {
       this.mountains.rotation.y += deltaTime * 0.002;
     }

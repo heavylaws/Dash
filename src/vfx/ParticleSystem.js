@@ -138,6 +138,40 @@ export class ParticleSystem {
     burst.geometry.attributes.position.needsUpdate = true;
   }
 
+  // Trigger a dramatic death explosion — bigger, more particles, longer-lasting
+  triggerDeathExplosion(position) {
+    // Fire all available bursts at once for a big impact
+    for (const burst of this._burstParticles) {
+      burst.userData.active = true;
+      burst.userData.life = 1.2; // Longer than normal
+      burst.userData.maxLife = 1.2;
+
+      // Alternate red and pink
+      const colors = [0xff2d7b, 0xff0044, 0xff6b2d, 0xb44dff];
+      burst.material.color.set(colors[Math.floor(Math.random() * colors.length)]);
+      burst.material.opacity = 1;
+      burst.material.size = 0.35;
+
+      const positions = burst.geometry.attributes.position.array;
+      const velocities = burst.userData.velocities;
+
+      for (let i = 0; i < velocities.length; i++) {
+        positions[i * 3] = position.x;
+        positions[i * 3 + 1] = position.y;
+        positions[i * 3 + 2] = position.z;
+
+        // Wider, more energetic spread than coin burst
+        velocities[i].set(
+          (Math.random() - 0.5) * 12,
+          Math.random() * 8 + 3,
+          (Math.random() - 0.5) * 12
+        );
+      }
+
+      burst.geometry.attributes.position.needsUpdate = true;
+    }
+  }
+
   // Trigger beat pulse ring
   triggerBeatPulse(intensity) {
     this._beatRingScale = 1;

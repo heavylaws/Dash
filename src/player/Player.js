@@ -73,9 +73,12 @@ export class Player {
   }
 
   _createModel() {
-    // Main body — geometric crystal shape
-    const bodyGeom = new THREE.OctahedronGeometry(0.4, 0);
-    const bodyMat = new THREE.MeshStandardMaterial({
+    // Cyber-Glider
+    this.mesh = new THREE.Group();
+    this.mesh.position.copy(this.position);
+    this.scene.add(this.mesh);
+
+    this.primaryMaterial = new THREE.MeshStandardMaterial({
       color: this.color,
       emissive: this.color,
       emissiveIntensity: this.emissiveIntensity,
@@ -85,32 +88,37 @@ export class Player {
       opacity: 0.9,
     });
     
-    this.mesh = new THREE.Mesh(bodyGeom, bodyMat);
-    this.mesh.castShadow = true;
-    this.mesh.position.copy(this.position);
-    this.scene.add(this.mesh);
-    
-    // Inner glow sphere
-    const glowGeom = new THREE.SphereGeometry(0.25, 16, 16);
-    const glowMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.6,
+    // Tripo3D Knight Model
+    Promise.all([
+      import('three/examples/jsm/loaders/GLTFLoader.js'),
+      import('three/examples/jsm/libs/meshopt_decoder.module.js')
+    ]).then(([{ GLTFLoader }, { MeshoptDecoder }]) => {
+      const loader = new GLTFLoader();
+      loader.setMeshoptDecoder(MeshoptDecoder);
+      
+      loader.load('/models/knight.glb', (gltf) => {
+        const model = gltf.scene;
+        
+        // Scale up BIG — the character must be clearly visible on screen
+        model.scale.set(2.5, 2.5, 2.5);
+        model.rotation.y = Math.PI; // Face forward (away from camera)
+        model.position.y = -0.6; // Plant feet on the ground
+        
+        // Keep native materials but prepare them for transparency
+        this.modelMaterials = [];
+        model.traverse((child) => {
+          if (child.isMesh && child.material) {
+            child.castShadow = true;
+            child.material.transparent = true;
+            child.material.opacity = 0.95;
+            this.modelMaterials.push(child.material);
+          }
+        });
+        
+        this.knightModel = model;
+        this.mesh.add(model);
+      });
     });
-    this.innerGlow = new THREE.Mesh(glowGeom, glowMat);
-    this.mesh.add(this.innerGlow);
-    
-    // Outer glow
-    const outerGlowGeom = new THREE.SphereGeometry(0.6, 16, 16);
-    const outerGlowMat = new THREE.MeshBasicMaterial({
-      color: this.color,
-      transparent: true,
-      opacity: 0.1,
-      side: THREE.BackSide,
-    });
-    this.outerGlow = new THREE.Mesh(outerGlowGeom, outerGlowMat);
-    this.mesh.add(this.outerGlow);
-    
     // Trail
     const trailGeom = new THREE.BufferGeometry();
     const trailPositions = new Float32Array(60 * 3); // 60 points
@@ -190,15 +198,23 @@ export class Player {
       if (this.speedBoostTimer <= 0) this.speedBoost = 0;
     }
     
+    // Helper to sync opacities
+    const setOpacity = (val) => {
+      this.primaryMaterial.opacity = val;
+      if (this.modelMaterials) {
+        this.modelMaterials.forEach(m => m.opacity = val);
+      }
+    };
+    
     // Invincibility timer
     if (this.invincible) {
       this.invincibleTimer -= deltaTime;
       if (this.invincibleTimer <= 0) {
         this.invincible = false;
-        this.mesh.material.opacity = 0.9;
+        setOpacity(0.9);
       } else {
         // Flashing effect
-        this.mesh.material.opacity = 0.3 + 0.6 * Math.sin(this.invincibleTimer * 15);
+        setOpacity(0.3 + 0.6 * Math.sin(this.invincibleTimer * 15));
       }
     }
     
@@ -214,35 +230,65 @@ export class Player {
     // Position
     this.mesh.position.copy(this.position);
     
-    // Rotation — spinning crystal
-    this.mesh.rotation.y += deltaTime * 2;
+    const time = performance.now() * 0.001;
+    const speedFactor = Math.min(gameSpeed / 60, 1);
     
-    // Lean into movement
+    // --- Procedural animation based on state ---
+    if (this.knightModel) {
+      // Stop the old constant spin — keep facing forward
+      this.knightModel.rotation.y = Math.PI;
+      
+      if (this.state === PlayerState.RUNNING) {
+        // Run animation: vertical bob + slight forward/back tilt
+        const runSpeed = 8 + speedFactor * 6; // Faster bob at higher speed
+        const bobAmount = 0.08 + speedFactor * 0.04;
+        this.knightModel.position.y = -0.5 + Math.abs(Math.sin(time * runSpeed)) * bobAmount;
+        
+        // Slight forward lean that increases with speed
+        this.knightModel.rotation.x = -(0.05 + speedFactor * 0.1);
+        
+        // Subtle arm/body sway
+        this.knightModel.rotation.z = Math.sin(time * runSpeed * 0.5) * 0.03;
+        
+      } else if (this.state === PlayerState.JUMPING) {
+        // Jump: tuck up, slight backward lean
+        this.knightModel.position.y = -0.3;
+        this.knightModel.rotation.x = 0.15; // Lean back slightly
+        this.knightModel.rotation.z = 0;
+        
+      } else if (this.state === PlayerState.SLIDING) {
+        // Slide: low crouch, strong forward lean
+        this.knightModel.position.y = -0.6;
+        this.knightModel.rotation.x = -0.8; // Strong forward lean (ducking)
+        this.knightModel.rotation.z = 0;
+      }
+    } else {
+      // Fallback for when model hasn't loaded: no spin
+    }
+    
+    // Lean into lane changes (roll the whole group)
     const targetX = this.targetLane * this.laneWidth;
     const leanAmount = (targetX - this.position.x) * 0.3;
     this.mesh.rotation.z = THREE.MathUtils.lerp(this.mesh.rotation.z, leanAmount, deltaTime * 5);
     
+    // Don't spin the whole mesh group
+    this.mesh.rotation.y = 0;
+    
     // Scale based on state
     let targetScale = 1;
     if (this.state === PlayerState.SLIDING) {
-      targetScale = 0.6;
+      targetScale = 0.7;
       this.mesh.position.y = this.groundY - 0.2;
     } else if (this.state === PlayerState.JUMPING) {
-      targetScale = 1.1;
+      targetScale = 1.05;
     }
     
     const s = THREE.MathUtils.lerp(this.mesh.scale.x, targetScale, deltaTime * 10);
     this.mesh.scale.set(s, this.state === PlayerState.SLIDING ? 0.5 : s, s);
     
     // Glow intensity based on speed
-    const speedFactor = Math.min(gameSpeed / 60, 1);
-    this.mesh.material.emissiveIntensity = 1.5 + speedFactor * 2;
+    this.primaryMaterial.emissiveIntensity = 1.5 + speedFactor * 2;
     this.glowLight.intensity = 2 + speedFactor * 3;
-    
-    // Pulsing inner glow
-    const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.005);
-    this.innerGlow.scale.setScalar(0.8 + pulse * 0.4);
-    this.innerGlow.material.opacity = 0.4 + pulse * 0.3;
     
     // Update trail
     this.trailPoints.unshift(this.mesh.position.clone());
@@ -263,14 +309,14 @@ export class Player {
     
     switch (action) {
       case 'left':
-        if (this.targetLane > -1) {
-          this.targetLane--;
+        if (this.targetLane < 1) { // Left is +X
+          this.targetLane++;
           return 'lane_switch';
         }
         break;
       case 'right':
-        if (this.targetLane < 1) {
-          this.targetLane++;
+        if (this.targetLane > -1) { // Right is -X
+          this.targetLane--;
           return 'lane_switch';
         }
         break;
@@ -349,7 +395,8 @@ export class Player {
     this.multiplierTimer = 0;
     this.speedBoostTimer = 0;
     this.colliderSize.y = this.normalHeight;
-    this.mesh.material.opacity = 0.9;
+    this.primaryMaterial.opacity = 0.9;
+    if (this.modelMaterials) this.modelMaterials.forEach(m => m.opacity = 0.9);
     this.mesh.scale.set(1, 1, 1);
     this.trailPoints = [];
     for (let i = 0; i < 60; i++) {
@@ -359,9 +406,8 @@ export class Player {
 
   setColor(hexColor) {
     this.color.set(hexColor);
-    this.mesh.material.color.set(this.color);
-    this.mesh.material.emissive.set(this.color);
-    this.outerGlow.material.color.set(this.color);
+    this.primaryMaterial.color.set(this.color);
+    this.primaryMaterial.emissive.set(this.color);
     this.trailLine.material.color.set(this.color);
     this.glowLight.color.set(this.color);
   }
@@ -369,12 +415,11 @@ export class Player {
   dispose() {
     this.scene.remove(this.mesh);
     this.scene.remove(this.trailLine);
-    this.mesh.geometry.dispose();
-    this.mesh.material.dispose();
-    this.innerGlow.geometry.dispose();
-    this.innerGlow.material.dispose();
-    this.outerGlow.geometry.dispose();
-    this.outerGlow.material.dispose();
+    // Dispose group children geometries
+    this.mesh.children.forEach(child => {
+      if (child.geometry) child.geometry.dispose();
+    });
+    this.primaryMaterial.dispose();
     this.trailLine.geometry.dispose();
     this.trailLine.material.dispose();
   }

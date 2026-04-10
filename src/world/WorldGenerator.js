@@ -14,6 +14,8 @@ const ObstacleType = {
   SIDE_RIGHT: 'side_right', // Blocks right lane
   SIDE_CENTER: 'side_center', // Blocks center lane
   LASER: 'laser',           // Timed gap
+  MOVING_WALL: 'moving_wall', // Slides between lanes
+  ROTATING_BLADE: 'rotating_blade', // Spinning at ground
 };
 
 // Collectible types
@@ -94,54 +96,54 @@ export class WorldGenerator {
   _createMaterials() {
     return {
       ground: new THREE.MeshStandardMaterial({
-        color: 0x0a0a2e,
-        metalness: 0.8,
+        color: 0x14103a,
+        metalness: 0.7,
         roughness: 0.3,
-        emissive: 0x0a0a2e,
-        emissiveIntensity: 0.1,
+        emissive: 0x1a1050,
+        emissiveIntensity: 0.4,
       }),
       groundGrid: new THREE.LineBasicMaterial({
-        color: 0x1a1a5e,
+        color: 0x5a3dcc,
         transparent: true,
-        opacity: 0.4,
+        opacity: 0.6,
       }),
       obstacle: new THREE.MeshStandardMaterial({
         color: 0xff2d7b,
         emissive: 0xff2d7b,
-        emissiveIntensity: 1.5,
+        emissiveIntensity: 2.0,
         metalness: 0.7,
         roughness: 0.3,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.9,
       }),
       obstacleEdge: new THREE.LineBasicMaterial({
-        color: 0xff2d7b,
+        color: 0xff5599,
         transparent: true,
-        opacity: 0.8,
+        opacity: 0.9,
       }),
       coin: new THREE.MeshStandardMaterial({
         color: 0xffe600,
         emissive: 0xffe600,
-        emissiveIntensity: 2,
+        emissiveIntensity: 3,
         metalness: 0.9,
         roughness: 0.1,
       }),
       powerup: new THREE.MeshStandardMaterial({
         color: 0x00ff88,
         emissive: 0x00ff88,
-        emissiveIntensity: 2,
+        emissiveIntensity: 3,
         metalness: 0.7,
         roughness: 0.2,
       }),
       sideWall: new THREE.MeshBasicMaterial({
-        color: 0x4d7bff,
+        color: 0x7b5dff,
         transparent: true,
-        opacity: 0.3,
+        opacity: 0.5,
       }),
       neonLine: new THREE.LineBasicMaterial({
         color: 0x00f5ff,
         transparent: true,
-        opacity: 0.6,
+        opacity: 0.9,
       }),
     };
   }
@@ -153,6 +155,8 @@ export class WorldGenerator {
       sideBlock: new THREE.BoxGeometry(2.2, 2, 0.4),
       coin: new THREE.OctahedronGeometry(0.2, 0),
       powerup: new THREE.DodecahedronGeometry(0.35, 0),
+      movingWall: new THREE.BoxGeometry(2.4, 2.0, 0.3),
+      rotatingBlade: new THREE.CylinderGeometry(1.2, 1.2, 0.15, 8),
     };
   }
 
@@ -189,9 +193,9 @@ export class WorldGenerator {
       ];
       const lineGeom = new THREE.BufferGeometry().setFromPoints(points);
       const lineMat = new THREE.LineBasicMaterial({
-        color: 0xb44dff,
+        color: 0xcc66ff,
         transparent: true,
-        opacity: 0.5,
+        opacity: 0.8,
       });
       const line = new THREE.Line(lineGeom, lineMat);
       gridGroup.add(line);
@@ -215,24 +219,28 @@ export class WorldGenerator {
   _createSideWalls() {
     const wallHeight = 6;
     const wallDistance = this.laneWidth * 1.5 + 1;
+    const wallGroup = new THREE.Group();
     
     for (const side of [-1, 1]) {
       // Vertical neon strip
       const stripGeom = new THREE.PlaneGeometry(0.05, wallHeight, 1, 1);
       const stripMat = new THREE.MeshBasicMaterial({
-        color: 0xb44dff,
+        color: 0xcc66ff,
         transparent: true,
-        opacity: 0.4,
+        opacity: 0.6,
         side: THREE.DoubleSide,
       });
       
       // Create strip at intervals
-      for (let z = 0; z < 200; z += 10) {
+      for (let z = -20; z < 200; z += 10) {
         const strip = new THREE.Mesh(stripGeom, stripMat);
         strip.position.set(side * wallDistance, wallHeight / 2, z);
-        this.scene.add(strip);
+        wallGroup.add(strip);
       }
     }
+    
+    this.scene.add(wallGroup);
+    this.wallGroup = wallGroup;
   }
 
   _createObstacleMesh() {
@@ -302,6 +310,21 @@ export class WorldGenerator {
       this.groundMesh.position.z = playerPosition.z + 100;
     }
     
+    // Scroll the infinite groups to simulate forward motion
+    if (this.gridGroup) {
+      this.gridGroup.position.z -= moveAmount;
+      if (this.gridGroup.position.z <= -4) {
+        this.gridGroup.position.z += 4;
+      }
+    }
+    
+    if (this.wallGroup) {
+      this.wallGroup.position.z -= moveAmount;
+      if (this.wallGroup.position.z <= -10) {
+        this.wallGroup.position.z += 10;
+      }
+    }
+    
     return this.currentSpeed;
   }
 
@@ -339,12 +362,12 @@ export class WorldGenerator {
     const z = this.nextObstacleZ;
     const patternRoll = Math.random();
     
-    if (patternRoll < 0.25) {
+    if (patternRoll < 0.20) {
       // Single lane blocker
       const lane = Math.floor(Math.random() * 3) - 1;
       this._spawnObstacle(ObstacleType.BARRIER, lane, z);
       this._spawnCoinsOnOtherLanes(lane, z);
-    } else if (patternRoll < 0.45) {
+    } else if (patternRoll < 0.35) {
       // Two lane blocker — must dodge to remaining lane
       const openLane = Math.floor(Math.random() * 3) - 1;
       for (let l = -1; l <= 1; l++) {
@@ -353,24 +376,23 @@ export class WorldGenerator {
         }
       }
       this._spawnCoinLine(openLane, z + 2, 5);
-    } else if (patternRoll < 0.6) {
+    } else if (patternRoll < 0.48) {
       // Overhead — slide under
       const lane = Math.floor(Math.random() * 3) - 1;
       this._spawnObstacle(ObstacleType.OVERHEAD, lane, z);
       this._spawnCoinsOnOtherLanes(lane, z);
-    } else if (patternRoll < 0.75) {
+    } else if (patternRoll < 0.58) {
       // Jump barrier + coins in air
       for (let l = -1; l <= 1; l++) {
         this._spawnObstacle(ObstacleType.BARRIER, l, z);
       }
-      // Coins above the barrier (jump to get them)
       this._spawnCoinArc(0, z);
-    } else if (patternRoll < 0.85) {
+    } else if (patternRoll < 0.68) {
       // Staggered pattern
       this._spawnObstacle(ObstacleType.BARRIER, -1, z);
       this._spawnObstacle(ObstacleType.BARRIER, 1, z + 6);
       this._spawnCoinLine(0, z, 8);
-    } else {
+    } else if (patternRoll < 0.78) {
       // Mixed — barrier + overhead
       const barrierLane = Math.floor(Math.random() * 3) - 1;
       let overheadLane = barrierLane;
@@ -379,6 +401,22 @@ export class WorldGenerator {
       }
       this._spawnObstacle(ObstacleType.BARRIER, barrierLane, z);
       this._spawnObstacle(ObstacleType.OVERHEAD, overheadLane, z);
+    } else if (patternRoll < 0.88 && this.difficulty > 0.3) {
+      // Moving wall — slides between lanes (unlocks at difficulty 0.3)
+      const startLane = Math.random() < 0.5 ? -1 : 1;
+      this._spawnObstacle(ObstacleType.MOVING_WALL, startLane, z);
+      // Coins on the lane it starts away from
+      this._spawnCoinLine(-startLane, z - 2, 3);
+    } else if (patternRoll < 0.95 && this.difficulty > 0.4) {
+      // Rotating blade — must jump over (unlocks at difficulty 0.4)
+      const lane = Math.floor(Math.random() * 3) - 1;
+      this._spawnObstacle(ObstacleType.ROTATING_BLADE, lane, z);
+      this._spawnCoinsOnOtherLanes(lane, z);
+    } else {
+      // Default: simple single barrier
+      const lane = Math.floor(Math.random() * 3) - 1;
+      this._spawnObstacle(ObstacleType.BARRIER, lane, z);
+      this._spawnCoinsOnOtherLanes(lane, z);
     }
     
     // Chance to spawn a power-up
@@ -396,17 +434,46 @@ export class WorldGenerator {
     
     obs.userData.type = type;
     obs.userData.lane = lane;
+    obs.userData._nearMissed = false;
+    
+    // Reset any previous moving wall data
+    obs.userData._movingDir = 0;
+    obs.userData._movingSpeed = 0;
+    obs.userData._originX = x;
     
     switch (type) {
       case ObstacleType.BARRIER:
         obs.position.set(x, 0.6, z);
         meshChild.geometry = this._geometries.barrierBox;
         meshChild.scale.set(1, 1, 1);
+        meshChild.material.color.set(0xff2d7b);
+        meshChild.material.emissive.set(0xff2d7b);
         break;
       case ObstacleType.OVERHEAD:
         obs.position.set(x, 1.8, z);
         meshChild.geometry = this._geometries.overheadBox;
         meshChild.scale.set(1, 1, 1);
+        meshChild.material.color.set(0xff2d7b);
+        meshChild.material.emissive.set(0xff2d7b);
+        break;
+      case ObstacleType.MOVING_WALL:
+        obs.position.set(x, 1.0, z);
+        meshChild.geometry = this._geometries.movingWall;
+        meshChild.scale.set(1, 1, 1);
+        meshChild.material.color.set(0xb44dff);
+        meshChild.material.emissive.set(0xb44dff);
+        // Will slide between lanes
+        obs.userData._movingDir = lane <= 0 ? 1 : -1;
+        obs.userData._movingSpeed = 3 + this.difficulty * 4;
+        obs.userData._originX = x;
+        break;
+      case ObstacleType.ROTATING_BLADE:
+        obs.position.set(x, 0.3, z);
+        meshChild.geometry = this._geometries.rotatingBlade;
+        meshChild.scale.set(1, 1, 1);
+        meshChild.material.color.set(0xff6b2d);
+        meshChild.material.emissive.set(0xff6b2d);
+        meshChild.material.emissiveIntensity = 2;
         break;
     }
     
@@ -510,6 +577,22 @@ export class WorldGenerator {
         // Slight float
         obs.position.y += Math.sin(time * 2 + obs.position.z) * 0.001;
       }
+      
+      // Moving wall: slide between lanes
+      if (obs.userData.type === ObstacleType.MOVING_WALL) {
+        const moveRange = this.laneWidth * 2; // Covers all 3 lanes
+        const speed = obs.userData._movingSpeed || 4;
+        obs.position.x = obs.userData._originX + Math.sin(time * speed + obs.position.z) * moveRange * 0.5;
+      }
+      
+      // Rotating blade: spin
+      if (obs.userData.type === ObstacleType.ROTATING_BLADE) {
+        obs.rotation.y += deltaTime * 8;
+        // Pulsing glow
+        if (mesh && mesh.material) {
+          mesh.material.emissiveIntensity = 1.5 + Math.sin(time * 6) * 0.8;
+        }
+      }
     }
     
     // Animate collectibles
@@ -532,10 +615,12 @@ export class WorldGenerator {
       hitObstacle: false,
       coinsCollected: 0,
       powerUp: null,
+      nearMiss: false,
     };
     
     const playerBox = playerCollider;
     const tempBox = new THREE.Box3();
+    const nearMissThreshold = 1.2; // Distance for near-miss detection
     
     // Check obstacle collisions
     for (const obs of this.obstacles) {
@@ -551,6 +636,18 @@ export class WorldGenerator {
       if (playerBox.intersectsBox(tempBox)) {
         result.hitObstacle = true;
         return result;
+      }
+      
+      // Near-miss detection: obstacle just passed the player (z < 0.5) and was close
+      if (obs.position.z < 0.5 && obs.position.z > -0.5 && !obs.userData._nearMissed) {
+        const lateralDist = Math.abs(playerPosition.x - obs.position.x);
+        const verticalDist = Math.abs(playerPosition.y - obs.position.y);
+        const closeDist = Math.sqrt(lateralDist * lateralDist + verticalDist * verticalDist);
+        
+        if (closeDist < nearMissThreshold && closeDist > 0.3) {
+          obs.userData._nearMissed = true;
+          result.nearMiss = true;
+        }
       }
     }
     
